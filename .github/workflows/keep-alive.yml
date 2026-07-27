@@ -1,0 +1,47 @@
+# ============================================================================
+#  Supabase Keep-Alive
+#  Hits each free-tier project's REST API every 3 days so the 7-day
+#  inactivity pause never triggers. Runs on GitHub's servers, independent
+#  of any project being awake. All credentials live in GitHub Secrets,
+#  never in this file.
+#
+#  TODO (note to self): move cyprusbusinessdir (live payments) into the
+#  Pro org later for real reliability — keep-alive is a stopgap for it.
+# ============================================================================
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    - cron: "0 8 */3 * *"    # every 3 days at 08:00 UTC
+  workflow_dispatch:          # manual "Run workflow" button in the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping all Supabase projects
+        run: |
+          ping() {
+            name="$1"; url="$2"; key="$3"; table="$4"
+            echo "── Pinging $name"
+            code=$(curl -s -o /dev/null -w "%{http_code}" \
+              "$url/rest/v1/$table?select=*&limit=1" \
+              -H "apikey: $key" \
+              -H "Authorization: Bearer $key")
+            echo "   HTTP $code"
+            if [ "$code" = "000" ] || [ "$code" = "503" ]; then
+              echo "   !! $name did not respond properly"
+              FAIL=1
+            fi
+          }
+
+          FAIL=0
+          # name | URL secret | key secret | a table that exists & is readable
+          ping "cyprusbusinessdir" "${{ secrets.CBD_URL }}"   "${{ secrets.CBD_KEY }}"   "categories"
+          ping "seo-os"            "${{ secrets.SEOOS_URL }}"  "${{ secrets.SEOOS_KEY }}" "PUT_A_TABLE_HERE"
+          ping "project-4"         "${{ secrets.P4_URL }}"     "${{ secrets.P4_KEY }}"    "PUT_A_TABLE_HERE"
+
+          if [ "$FAIL" = "1" ]; then
+            echo "One or more projects failed to respond."; exit 1
+          fi
+          echo "All projects pinged successfully."
